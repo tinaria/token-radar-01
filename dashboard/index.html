@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RADAR-198 — every pre-token protocol, ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#board">Skip to the board</a>
+<header class="top">
+  <div class="brand">
+    <span class="logo">RADAR<span class="logo-n">—198</span></span>
+    <span class="tag">TOKEN LAUNCH RADAR</span>
+  </div>
+  <div class="top-meta" id="topMeta"></div>
+</header>
+<main>
+  <section class="stats" id="stats" aria-label="Coverage"></section>
+  <section class="controls" aria-label="Filter and sort">
+    <input id="q" type="search" placeholder="Search name or slug…" aria-label="Search name or slug">
+    <select id="cat" aria-label="Category"></select>
+    <select id="chain" aria-label="Chain"></select>
+    <label class="check"><input id="watch" type="checkbox"> Watchlist only</label>
+    <select id="sort" aria-label="Sort by">
+      <option value="implied">Sort: implied value</option>
+      <option value="tvl">Sort: TVL</option>
+      <option value="growth">Sort: 7-day growth</option>
+      <option value="age">Sort: age</option>
+      <option value="name">Sort: name</option>
+    </select>
+  </section>
+  <nav class="tabs" aria-label="Views">
+    <button id="tabBoard" class="on" type="button">Board</button>
+    <button id="tabLive" type="button">Live tokens</button>
+    <button id="tabModel" type="button">The model</button>
+  </nav>
+  <section id="boardWrap">
+    <p class="hint" id="hint"></p>
+    <table id="board" aria-label="Ranked board">
+      <thead><tr>
+        <th class="r">#</th><th>Protocol</th><th>Category</th><th>Chains</th>
+        <th class="r">TVL</th><th class="r">7d</th><th class="r">Age</th><th class="r">Implied value</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="count" id="count"></p>
+  </section>
+  <section id="liveWrap" hidden>
+    <p class="hint">These already trade, so the board shows the market's own market cap — never a model's guess. They are the peers the category multiples come from.</p>
+    <table id="live" aria-label="Live tokens">
+      <thead><tr>
+        <th>Protocol</th><th>Category</th><th>Chains</th>
+        <th class="r">TVL</th><th class="r">Market cap</th><th class="r">Mcap / TVL</th><th class="r">7d</th>
+      </tr></thead>
+      <tbody id="liveRows"></tbody>
+    </table>
+  </section>
+  <section id="modelWrap" hidden>
+    <h2>How the implied value is built</h2>
+    <p class="model-lede">Every factor comes from the snapshot's own figures. No protocol name is ever special-cased: the same function scores all 198 rows.</p>
+    <div class="formula" id="formula"></div>
+    <h3>Category multiples — the market's own ratios</h3>
+    <p class="hint">Median market-cap / TVL of the live-token peers in each category. A category with fewer than 3 peers falls back to the global median.</p>
+    <table id="mults" aria-label="Category multiples">
+      <thead><tr><th>Category</th><th class="r">Live peers</th><th class="r">Multiple</th><th>Source</th></tr></thead>
+      <tbody id="multRows"></tbody>
+    </table>
+    <h3>What the board covers</h3>
+    <ul class="notes" id="coverage"></ul>
+  </section>
+</main>
+<div id="detail" class="detail" hidden role="dialog" aria-modal="true" aria-labelledby="dName">
+  <div class="detail-card">
+    <button id="dClose" class="d-close" type="button" aria-label="Close">✕</button>
+    <div id="dBody"></div>
+  </div>
+</div>
+<footer id="foot"></footer>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
