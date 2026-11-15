@@ -8,12 +8,20 @@
   if (!D) { document.body.textContent = 'No radar data.'; return; }
 
   var wl = new Set(D.wl || []);
+  function capitalFor(tvl) {
+    if (tvl >= 5e9) return 250;
+    if (tvl >= 1e9) return 150;
+    if (tvl >= 1e8) return 100;
+    return 50;
+  }
   var rows = D.rows.map(function (r) {
+    var capital = capitalFor(r[5]);
     return {
       rank: r[0], slug: r[1], name: r[2], cat: D.cats[r[3]] || '(none)',
       chains: r[4].map(function (i) { return D.chains[i]; }),
       tvl: r[5], chg: r[6], age: r[7], implied: r[8],
       catMult: r[9], growthMult: r[10], maturityMult: r[11], chainMult: r[12],
+      capital: capital, farm: Math.round(r[8] / capital), eff: r[5] ? r[8] / r[5] : 0,
       watch: wl.has(r[1])
     };
   });
@@ -90,6 +98,8 @@
     });
     var by = {
       implied: function (a, b) { return b.implied - a.implied; },
+      farm: function (a, b) { return b.farm - a.farm; },
+      eff: function (a, b) { return b.eff - a.eff; },
       tvl: function (a, b) { return b.tvl - a.tvl; },
       growth: function (a, b) { return (b.chg || 0) - (a.chg || 0); },
       age: function (a, b) { return (b.age === null ? -1 : b.age) - (a.age === null ? -1 : a.age); },
@@ -97,6 +107,23 @@
     }[state.sort] || function (a, b) { return b.implied - a.implied; };
     return list.sort(by);
   }
+
+  // ---- top farms: the best implied value per $1 of farm capital --------
+  function renderTopFarms() {
+    var top = rows.slice().sort(function (a, b) { return b.farm - a.farm; }).slice(0, 6);
+    $('topFarms').innerHTML = '<h2 class="tf-head">Top farms — most implied value per $1 of capital</h2>' +
+      '<div class="tf-grid">' + top.map(function (r) {
+        return '<button type="button" class="tf-card" data-slug="' + esc(r.slug) + '">' +
+          '<span class="tf-rank">#' + r.rank + '</span><span class="tf-name">' + esc(r.name) + '</span>' +
+          '<span class="tf-imp">' + money(r.implied) + ' implied</span>' +
+          '<span class="tf-farm">' + money(r.farm) + ' per $1</span>' +
+          '<span class="tf-cap">Capital $' + r.capital + '</span></button>';
+      }).join('') + '</div>';
+  }
+  $('topFarms').addEventListener('click', function (e) {
+    var card = e.target.closest('[data-slug]');
+    if (card) openDetail(card.getAttribute('data-slug'));
+  });
 
   function renderBoard() {
     var list = filtered();
@@ -116,16 +143,15 @@
       (state.watch ? ' · watchlist only' : '') +
       (state.cat ? ' · ' + state.cat : '') +
       (state.chain ? ' · ' + state.chain : '');
-    $('hint').textContent = 'Ranked by implied value — what the protocol\'s token would be worth if its record stayed as it is. Click a row for its detail view and farm plan.';
+    var hints = {
+      implied: 'Ranked by implied value — what the protocol\'s token would be worth if its record stayed as it is. Click a row for its detail view and farm plan.',
+      farm: 'Sorted by farm score — the implied value each $1 of farm capital buys. The rank is still by implied value; click a row for its detail view and farm plan.',
+      eff: 'Sorted by value per TVL dollar — which protocols the market would value most for their size. The rank is still by implied value; click a row for its detail view and farm plan.'
+    };
+    $('hint').textContent = hints[state.sort] || hints.implied;
   }
 
   // ---- farm plan (mirrors lib/model.ts: same inputs, same steps) --------
-  function capitalFor(tvl) {
-    if (tvl >= 5e9) return 250;
-    if (tvl >= 1e9) return 150;
-    if (tvl >= 1e8) return 100;
-    return 50;
-  }
   function holdFor(age) {
     if (age === null || age === undefined) return 30;
     if (age < 180) return 60;
@@ -148,15 +174,32 @@
     if (c.indexOf('insurance') !== -1) return 'Buy $' + capital + ' of cover from ' + name + ' on ' + chain + ' and keep the policy.';
     return 'Deposit $' + capital + ' of USDC into ' + name + ' on ' + chain + ' and keep the position open.';
   }
+  function weeklyActionFor(r) {
+    var c = (r.cat || '').toLowerCase();
+    var name = r.name;
+    var chain = r.chains[0] || 'its main chain';
+    if (c.indexOf('lend') !== -1 || c.indexOf('cdp') !== -1 || c.indexOf('collateral') !== -1) return 'Borrow a small amount against the deposit once a week, then repay it, so ' + name + ' sees both sides of the market.';
+    if (c.indexOf('dex') !== -1 || c.indexOf('yield') !== -1 || c.indexOf('leveraged farm') !== -1) return 'Swap a small amount through ' + name + '\'s pool once a week, so the position shows trading activity as well as liquidity.';
+    if (c.indexOf('bridge') !== -1) return 'Bridge a small amount through ' + name + ' once a week, so the route shows repeated use.';
+    if (c.indexOf('staking') !== -1 || c.indexOf('restak') !== -1) return 'Claim the staking rewards once a week and restake them, so the position compounds on-chain.';
+    if (c.indexOf('perpetual') !== -1 || c.indexOf('derivative') !== -1 || c.indexOf('basis') !== -1) return 'Open and close one small hedge a week on ' + name + ', so the margin account shows repeated use.';
+    if (c.indexOf('prediction') !== -1) return 'Settle one small market position a week on ' + name + ', so the account shows repeated activity.';
+    if (c.indexOf('curator') !== -1 || c.indexOf('allocator') !== -1) return 'Top up the ' + name + ' vault by a small amount once a week, so the shares keep growing.';
+    if (c.indexOf('stable') !== -1) return 'Mint or redeem a small amount of the stable asset through ' + name + ' once a week, so the position shows repeated use.';
+    if (c.indexOf('rwa') !== -1) return 'Claim the yield once a week and hold the receipt, so the position shows repeated accrual.';
+    if (c.indexOf('insurance') !== -1) return 'Check the cover once a week and top it up before it lapses, so the policy never gaps.';
+    return 'Make one qualifying action each week on ' + chain + ', such as a deposit, a borrow, a swap or a vote.';
+  }
   function farmSteps(r) {
     var capital = capitalFor(r.tvl);
     var hold = holdFor(r.age);
     var gas = capital >= 150 ? 8 : 4;
+    var chain = r.chains[0] || 'its main chain';
     return [
       { t: 'Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.', c: 'under $3 of gas for the first transaction', tm: '5 minutes' },
       { t: actionFor(r, capital), c: '$' + capital + ' of capital and about $' + gas + ' of gas', tm: '15 minutes to set up' },
-      { t: 'Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.', c: 'about $2 of gas a week', tm: '10 minutes a week' },
-      { t: 'Hold the position for at least ' + hold + ' days so the activity is counted in more than one snapshot.', c: 'the $' + capital + ' stays in the position', tm: hold + ' days' },
+      { t: weeklyActionFor(r), c: 'about $2 of gas a week', tm: '10 minutes a week' },
+      { t: 'Hold the position on ' + chain + ' for at least ' + hold + ' days so the activity is counted in more than one snapshot.', c: 'the $' + capital + ' stays in the position', tm: hold + ' days' },
       { t: 'Before you withdraw, open the protocol\'s own points or rewards page and claim only from the link it publishes.', c: 'no fee to check, and never pay to claim', tm: '10 minutes' },
       { t: 'Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.', c: 'nothing but the log', tm: '5 minutes' }
     ];
@@ -173,6 +216,8 @@
     var m = multRow(r.cat);
     var peers = m ? m[1] : 0;
     var steps = farmSteps(r);
+    var catPeers = rows.filter(function (x) { return x.cat === r.cat; });
+    var catRank = catPeers.filter(function (x) { return x.implied > r.implied; }).length + 1;
     $('dBody').innerHTML =
       '<div class="d-head"><span class="d-rank">#' + r.rank + '</span><h2 id="dName">' + esc(r.name) + '</h2>' +
       (r.watch ? '<span class="badge">WATCHLIST</span>' : '') + '</div>' +
@@ -182,6 +227,8 @@
       '<div class="d-cell"><b>' + (r.chg === null ? '—' : (r.chg > 0 ? '+' : '') + r.chg.toFixed(1) + '%') + '</b><span>7-day change</span></div>' +
       '<div class="d-cell"><b>' + r.chains.length + ' chain' + (r.chains.length === 1 ? '' : 's') + '</b><span>Reach</span></div>' +
       '<div class="d-cell"><b>' + money(r.implied) + '</b><span>Implied value</span></div></div>' +
+      '<p class="d-extra">Category rank <b>#' + catRank + ' of ' + catPeers.length + '</b> in ' + esc(r.cat) +
+      ' · Farm score <b>' + money(r.farm) + ' per $1</b> of capital · Capital <b>$' + r.capital + '</b></p>' +
       '<div class="d-model">implied = TVL × category multiple × growth × maturity × chains<br>' +
       '= ' + money(r.tvl) + ' × <b>' + r.catMult.toFixed(3) + '</b> (' + esc(r.cat) + ', ' + peers + ' live peer' + (peers === 1 ? '' : 's') + ') × <b>' + r.growthMult.toFixed(3) + '</b> (growth) × <b>' + r.maturityMult.toFixed(3) + '</b> (maturity) × <b>' + r.chainMult.toFixed(2) + '</b> (chains)<br>' +
       '<span class="res">= ' + money(r.implied) + '</span></div>' +
@@ -216,14 +263,29 @@
   // ---- model tab ---------------------------------------------------------
   $('formula').innerHTML =
     '<b>implied</b> = TVL × category multiple × growth × maturity × chains<br>' +
-    'category multiple = median mcap/TVL of the live-token peers in the protocol\'s category (≥3 peers, else the global median 0.205), clamped to [0.05, 1.00]<br>' +
-    'growth = 1 + clamp(change_7d, −60, 120) / 100 × 0.5<br>' +
+    'category multiple = median mcap/TVL of the live-token peers in the protocol\'s category (≥3 peers, else the global median ' + D.global_multiple.toFixed(3) + '), clamped to [0.05, 1.00]<br>' +
+    'growth = 1 + effective(change_7d) / 100 × 0.5, where effective clamps to [−60, 120] and growth past +50 counts at 0.4 on the dollar<br>' +
     'maturity = 0.6 + min(age_days, 1095) / 1095 × 0.4 &nbsp;(age unknown: 365 days)<br>' +
-    'chains = 1 + 0.05 × min(chains − 1, 4)';
+    'chains = 1 + 0.05 × min(chains − 1, 4)<br>' +
+    '<b>farm score</b> = implied / capital — the implied value each $1 of farm capital buys; it never changes the rank';
   $('multRows').innerHTML = D.multiples.map(function (m) {
     return '<tr><td>' + esc(m[0]) + '</td><td class="r num">' + m[1] + '</td><td class="r num">' + m[2].toFixed(3) + '</td>' +
       '<td class="cat">' + (m[3] ? 'global median (fewer than 3 peers)' : 'category peers') + '</td></tr>';
   }).join('');
+  // ---- where the value sits: total implied by category, top 8 ------------
+  (function () {
+    var byCat = {};
+    rows.forEach(function (r) { byCat[r.cat] = (byCat[r.cat] || 0) + r.implied; });
+    var top = Object.keys(byCat).map(function (c) { return [c, byCat[c]]; })
+      .sort(function (a, b) { return b[1] - a[1]; }).slice(0, 8);
+    var max = top.length ? top[0][1] : 1;
+    $('catChart').innerHTML = top.map(function (t) {
+      var w = Math.max(2, Math.round(100 * t[1] / max));
+      return '<div class="cc-row"><span class="cc-name">' + esc(t[0]) + '</span>' +
+        '<span class="cc-bar"><i style="width:' + w + '%"></i></span>' +
+        '<span class="cc-val">' + money(t[1]) + '</span></div>';
+    }).join('');
+  })();
   $('coverage').innerHTML =
     '<li><b>' + D.board_size + ' rows:</b> every protocol the watchlist rule keeps rankable — the 40 on the watchlist plus every other pre-token protocol the same rule keeps, above and below the $' + (D.floor_usd / 1e6) + 'M floor. No TVL cutoff, no hand-picked names.</li>' +
     '<li><b>Excluded from ranking:</b> protocols that already record a token, exchanges, bridges, liquid-staking and restaking products, versioned pools and wrapped/staked products — they will not issue a token of their own.</li>' +
@@ -252,6 +314,7 @@
   $('watch').addEventListener('change', function () { state.watch = $('watch').checked; renderBoard(); });
   $('sort').addEventListener('change', function () { state.sort = $('sort').value; renderBoard(); });
 
+  renderTopFarms();
   renderBoard();
   showTab('board');
 
@@ -263,8 +326,10 @@
   else if (view === 'filtered') {
     var fc = params.get('cat');
     var fw = params.get('watch');
+    var fs = params.get('sort');
     if (fc) { state.cat = fc; $('cat').value = fc; }
     if (fw === '1') { state.watch = true; $('watch').checked = true; }
+    if (fs) { state.sort = fs; $('sort').value = fs; }
     renderBoard();
   } else if (view === 'detail') {
     var slug = params.get('slug') || (rows[0] && rows[0].slug);

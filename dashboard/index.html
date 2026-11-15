@@ -24,6 +24,8 @@
     <label class="check"><input id="watch" type="checkbox"> Watchlist only</label>
     <select id="sort" aria-label="Sort by">
       <option value="implied">Sort: implied value</option>
+      <option value="farm">Sort: farm score</option>
+      <option value="eff">Sort: value / TVL</option>
       <option value="tvl">Sort: TVL</option>
       <option value="growth">Sort: 7-day growth</option>
       <option value="age">Sort: age</option>
@@ -36,6 +38,7 @@
     <button id="tabModel" type="button">The model</button>
   </nav>
   <section id="boardWrap">
+    <section id="topFarms" aria-label="Top farms"></section>
     <p class="hint" id="hint"></p>
     <table id="board" aria-label="Ranked board">
       <thead><tr>
@@ -66,6 +69,9 @@
       <thead><tr><th>Category</th><th class="r">Live peers</th><th class="r">Multiple</th><th>Source</th></tr></thead>
       <tbody id="multRows"></tbody>
     </table>
+    <h3>Where the implied value sits</h3>
+    <p class="hint">Total implied value by category, top 8. The board's value is concentrated where the market already pays the most per TVL dollar.</p>
+    <div id="catChart" class="catchart"></div>
     <h3>What the board covers</h3>
     <ul class="notes" id="coverage"></ul>
   </section>

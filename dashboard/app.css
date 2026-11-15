@@ -81,8 +81,27 @@ h3 { font-size: 16px; margin: 22px 0 8px; }
 .d-farm .cost b { color: var(--text); font-weight: 600; }
 footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 28px; color: var(--dim); font-size: 12.5px; line-height: 1.7; }
 footer b { color: var(--muted); }
+.tf-head { font-size: 13px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--dim); margin: 16px 0 10px; font-weight: 600; }
+.tf-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 6px; }
+.tf-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; padding: 12px; cursor: pointer; color: var(--text); font-family: var(--sans); }
+.tf-card:hover { border-color: var(--amber-dim); background: var(--panel2); }
+.tf-rank { font-family: var(--mono); font-size: 12px; color: var(--amber); font-weight: 700; }
+.tf-name { font-weight: 700; font-size: 14px; line-height: 1.25; }
+.tf-imp { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+.tf-farm { font-family: var(--mono); font-size: 12px; color: var(--green); }
+.tf-cap { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.catchart { max-width: 780px; }
+.cc-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.cc-name { width: 190px; flex: none; font-size: 13.5px; color: var(--muted); text-align: right; }
+.cc-bar { flex: 1; height: 10px; background: var(--line2); border-radius: 3px; }
+.cc-bar i { display: block; height: 10px; background: var(--amber); border-radius: 3px; }
+.cc-val { width: 90px; flex: none; font-family: var(--mono); font-size: 13px; text-align: right; }
+.d-extra { color: var(--muted); font-size: 13.5px; margin: 0 0 16px; }
+.d-extra b { color: var(--text); }
 @media (max-width: 760px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
+  .tf-grid { grid-template-columns: repeat(2, 1fr); }
+  .cc-name { width: 120px; text-align: left; }
   .d-grid { grid-template-columns: repeat(2, 1fr); }
   th:nth-child(4), td:nth-child(4) { display: none; }
   .top { padding: 14px 16px 10px; }

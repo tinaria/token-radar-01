@@ -1,4 +1,4 @@
-// RADAR-198: the token launch radar's model (radar-2).
+// RADAR-198: the token launch radar's model (radar-3).
 //
 // One sealed snapshot of the protocol universe in, one ranked board out.
 //
@@ -18,11 +18,18 @@
 //                       lender because the market says so, not because the model
 //                       prefers it. The multiples are computed from this snapshot
 //                       at run time; no name and no number is ever special-cased.
-//   growth   = clamp(change_7d, -60, 120) per cent
+//   growth   = clamp(change_7d, -60, 120) per cent, then diminishing returns
+//              above +50%: a one-week spike is often one deposit, not durable
+//              growth, so growth past the knee counts at 0.4 on the dollar.
 //   growthMult = 1 + (growth / 100) * 0.5
 //   maturity = 0.6 + min(age_days, 1095) / 1095 * 0.4   (age unknown: 365 days)
 //   chains   = 1 + 0.05 * min(chains - 1, 4)           (more chains, more reach)
 //   implied  = max(1, round(tvl_usd * categoryMult * growthMult * maturity * chains))
+//
+// A reader also wants to know what a dollar of farm capital buys, so the board
+// carries a farm score beside the rank: implied value per $1 of the capital the
+// farm plan asks for. It never changes the rank — rank stays by implied value —
+// but it is the shortlist a small farmer reads first.
 //
 // Live-token protocols are kept apart: the board shows the market's own market cap
 // for them, never a model's guess, and never mixes them into the ranking.
@@ -55,6 +62,9 @@ export interface ModelConstants {
   growth_weight: number;
   growth_floor: number;
   growth_cap: number;
+  /** Growth past this per cent counts at growth_knee_slope on the dollar. */
+  growth_knee: number;
+  growth_knee_slope: number;
   maturity_floor: number;
   maturity_range: number;
   maturity_days: number;
@@ -70,6 +80,8 @@ export const MODEL: ModelConstants = {
   growth_weight: 0.5,
   growth_floor: -60,
   growth_cap: 120,
+  growth_knee: 50,
+  growth_knee_slope: 0.4,
   maturity_floor: 0.6,
   maturity_range: 0.4,
   maturity_days: 1095,
@@ -82,7 +94,7 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-2';
+export const MODEL_VERSION = 'radar-3';
 
 /** How many live-token protocols the Live token view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -155,6 +167,8 @@ export interface RadarData {
   pre_token: number;
   /** [category, peers, multiple, fallback] in the order the multiples table shows them. */
   multiples: [string, number, number, boolean][];
+  /** The global median multiple, used where a category has fewer than 3 peers. */
+  global_multiple: number;
   /** The watchlist's slugs, in the snapshot's order. */
   wl: string[];
   /** Category names, indexed by the rows' category field. */
@@ -273,13 +287,17 @@ export function impliedValue(
   const catFallback = cat === undefined || cat.fallback;
   const rawGrowth = finite(protocol.change_7d, 0);
   const growthPct = Math.min(model.growth_cap, Math.max(model.growth_floor, rawGrowth));
-  const growthMult = 1 + (growthPct / 100) * model.growth_weight;
+  // Diminishing returns past the knee: a one-week spike is often one deposit.
+  const growthEff = growthPct > model.growth_knee
+    ? model.growth_knee + (growthPct - model.growth_knee) * model.growth_knee_slope
+    : growthPct;
+  const growthMult = 1 + (growthEff / 100) * model.growth_weight;
   const ageForModel = age ?? model.unknown_age_days;
   const maturityMult = model.maturity_floor + (Math.min(Math.max(ageForModel, 0), model.maturity_days) / model.maturity_days) * model.maturity_range;
   const extraChains = Math.min(Math.max(protocol.chains.length - 1, 0), model.chain_max_bonus);
   const chainMult = 1 + extraChains * model.chain_step;
   const implied = Math.max(1, Math.round(protocol.tvl_usd * catMult * growthMult * maturityMult * chainMult));
-  return { implied, catMult, catPeers, catFallback, growthPct, growthMult, maturityMult, chainMult, age };
+  return { implied, catMult, catPeers, catFallback, growthPct: growthEff, growthMult, maturityMult, chainMult, age };
 }
 
 /** The snapshot's protocol by slug. */
@@ -351,11 +369,18 @@ function chainOf(p: SnapshotProtocol): string {
 }
 
 /** How much capital one farm position needs, from the protocol's own TVL. */
-function capitalFor(p: SnapshotProtocol): number {
+export function capitalFor(p: SnapshotProtocol): number {
   if (p.tvl_usd >= 5_000_000_000) return 250;
   if (p.tvl_usd >= 1_000_000_000) return 150;
   if (p.tvl_usd >= 100_000_000) return 100;
   return 50;
+}
+
+/** The farm score: implied value per $1 of the capital the farm plan asks for.
+ *  It never changes the rank — rank stays by implied value — but it is the
+ *  shortlist a small farmer reads first. */
+export function farmScoreFor(impliedValueUsd: number, capital: number): number {
+  return Math.round(impliedValueUsd / capital);
 }
 
 /** How long to hold, from the protocol's age: younger protocols get a longer qualifying window. */
@@ -384,6 +409,24 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
 }
 
+/** The weekly action a farmer repeats, matched to what the protocol actually does:
+ *  the repeated action is what a points program counts, so it should not be generic. */
+function weeklyActionFor(p: SnapshotProtocol, chain: string): string {
+  const c = (p.category ?? '').toLowerCase();
+  const name = p.name;
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Borrow a small amount against the deposit once a week, then repay it, so ${name} sees both sides of the market.`;
+  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return `Swap a small amount through ${name}'s pool once a week, so the position shows trading activity as well as liquidity.`;
+  if (c.includes('bridge')) return `Bridge a small amount through ${name} once a week, so the route shows repeated use.`;
+  if (c.includes('staking') || c.includes('restak')) return `Claim the staking rewards once a week and restake them, so the position compounds on-chain.`;
+  if (c.includes('perpetual') || c.includes('derivative') || c.includes('basis')) return `Open and close one small hedge a week on ${name}, so the margin account shows repeated use.`;
+  if (c.includes('prediction')) return `Settle one small market position a week on ${name}, so the account shows repeated activity.`;
+  if (c.includes('curator') || c.includes('allocator')) return `Top up the ${name} vault by a small amount once a week, so the shares keep growing.`;
+  if (c.includes('stable')) return `Mint or redeem a small amount of the stable asset through ${name} once a week, so the position shows repeated use.`;
+  if (c.includes('rwa')) return `Claim the yield once a week and hold the receipt, so the position shows repeated accrual.`;
+  if (c.includes('insurance')) return `Check the cover once a week and top it up before it lapses, so the policy never gaps.`;
+  return `Make one qualifying action each week on ${chain}, such as a deposit, a borrow, a swap or a vote.`;
+}
+
 /**
  * A protocol's farm plan: six steps, each an action with a cost and a time. The plan is
  * derived from the protocol's own record (category, chains, TVL, age), never from a
@@ -394,6 +437,7 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const capital = capitalFor(p);
   const hold = holdDaysFor(age);
   const action = actionFor(p, capital, chain);
+  const weekly = weeklyActionFor(p, chain);
   return [
     {
       text: `Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.`,
@@ -406,12 +450,12 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       time: '15 minutes to set up',
     },
     {
-      text: `Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.`,
+      text: weekly,
       cost: 'about $2 of gas a week',
       time: '10 minutes a week',
     },
     {
-      text: `Hold the position for at least ${hold} days so the activity is counted in more than one snapshot.`,
+      text: `Hold the position on ${chain} for at least ${hold} days so the activity is counted in more than one snapshot.`,
       cost: `the $${capital} stays in the position`,
       time: `${hold} days`,
     },
@@ -508,6 +552,7 @@ export function buildRadarData(snapshot: Snapshot, board: BoardRow[], live: Live
     tracked: snapshot.protocols.length,
     pre_token: snapshot.protocols.filter(isPreToken).length,
     multiples: multTable,
+    global_multiple: multiples.global,
     wl: [...snapshot.watchlist],
     cats,
     chains,
